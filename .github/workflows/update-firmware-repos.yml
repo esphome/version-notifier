@@ -12,11 +12,16 @@ on:
     types:
       - completed
 
+permissions: {}
+
 jobs:
   prepare:
     name: Prepare Matrix
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    permissions:
+      contents: read  # actions/checkout, and actions/download-artifact reads the Notify workflow's artifact
+      actions: read   # actions/download-artifact lists artifacts on the source run
     outputs:
       matrix: ${{ steps.matrix.outputs.repos }}
       version: ${{ steps.version.outputs.esphome_version }}
@@ -35,27 +40,34 @@ jobs:
 
       - name: Get ESPHome version
         id: version
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            VERSION="${{ inputs.version }}"
+          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
+            VERSION="$DISPATCH_VERSION"
           else
             VERSION=$(cat esphome_version.txt)
           fi
-          echo "esphome_version=${VERSION}" >> $GITHUB_OUTPUT
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z0-9.-]*$ ]]; then
+            printf '::error::Invalid ESPHome version: %q\n' "$VERSION"
+            exit 1
+          fi
+          echo "esphome_version=${VERSION}" >> "$GITHUB_OUTPUT"
 
           # Check if version is stable (not beta or dev)
           if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "is_stable=true" >> $GITHUB_OUTPUT
+            echo "is_stable=true" >> "$GITHUB_OUTPUT"
           else
             echo "Skipping non-stable version: $VERSION"
-            echo "is_stable=false" >> $GITHUB_OUTPUT
+            echo "is_stable=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Load configuration
         id: matrix
         run: |
           REPOS=$(jq -c '.' repos.json)
-          echo "repos=${REPOS}" >> $GITHUB_OUTPUT
+          echo "repos=${REPOS}" >> "$GITHUB_OUTPUT"
 
   update-repo:
     name: Update ${{ matrix.repo }}
@@ -86,14 +98,14 @@ jobs:
       - name: Update ESPHome version in workflows
         id: update
         working-directory: target-repo
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          WORKFLOW_FILES: ${{ toJson(matrix.workflow_files) }}
         run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
           UPDATED=false
           CURRENT_VERSION="unknown"
 
           # Parse workflow_files JSON array
-          WORKFLOW_FILES='${{ toJson(matrix.workflow_files) }}'
-
           for FILE in $(echo "$WORKFLOW_FILES" | jq -r '.[]'); do
             WORKFLOW_FILE=".github/workflows/$FILE"
 
@@ -123,8 +135,8 @@ jobs:
             fi
           done
 
-          echo "updated=$UPDATED" >> $GITHUB_OUTPUT
-          echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
+          echo "updated=$UPDATED" >> "$GITHUB_OUTPUT"
+          echo "current_version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Create Pull Request
         id: create-pr
@@ -150,6 +162,9 @@ jobs:
 
       - name: Add PR to summary
         if: steps.create-pr.outputs.pull-request-url
+        env:
+          REPO: ${{ matrix.repo }}
+          PR_URL: ${{ steps.create-pr.outputs.pull-request-url }}
         run: |
-          echo "### ${{ matrix.repo }}" >> $GITHUB_STEP_SUMMARY
-          echo "- PR: ${{ steps.create-pr.outputs.pull-request-url }}" >> $GITHUB_STEP_SUMMARY
+          echo "### $REPO" >> "$GITHUB_STEP_SUMMARY"
+          echo "- PR: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
