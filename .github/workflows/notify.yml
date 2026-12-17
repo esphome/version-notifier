@@ -14,13 +14,17 @@ on:
         required: true
         type: string
 
+permissions: {}
+
 jobs:
   notify:
     name: Notify
     runs-on: ubuntu-latest
     steps:
       - name: Save version
-        run: echo "${{ inputs.version }}" > esphome_version.txt
+        env:
+          VERSION: ${{ inputs.version }}
+        run: echo "$VERSION" > esphome_version.txt
 
       - name: Upload version artifact
         uses: actions/upload-artifact@v7.0.2
