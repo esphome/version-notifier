@@ -115,12 +115,13 @@ jobs:
             fi
 
             # Capture all versions before update for reporting
-            BEFORE_VERSIONS=$(grep -oP 'esphome-version:\s*["\x27]?\K[0-9]+\.[0-9]+\.[0-9]+' "$WORKFLOW_FILE" || true)
+            BEFORE_VERSIONS=$(grep -oP 'esphome-version:\s*["\x27]?\K[0-9]+\.[0-9]+\.[0-9]+[a-z0-9.-]*' "$WORKFLOW_FILE" || true)
             echo "File: $FILE - Versions before: ${BEFORE_VERSIONS:-none}, Target version: $VERSION"
 
             # Update every esphome-version occurrence (idempotent for matching versions).
-            # Handles both quoted and unquoted versions.
-            sed -i -E "s/(esphome-version:\s*[\"']?)[0-9]+\.[0-9]+\.[0-9]+([\"']?)/\1${VERSION}\2/g" "$WORKFLOW_FILE"
+            # Handles both quoted and unquoted versions. The suffix match replaces
+            # a pre-release pin such as 2026.11.0b4 as a whole.
+            sed -i -E "s/(esphome-version:\s*[\"']?)[0-9]+\.[0-9]+\.[0-9]+[a-z0-9.-]*([\"']?)/\1${VERSION}\2/g" "$WORKFLOW_FILE"
 
             if git diff --quiet -- "$WORKFLOW_FILE"; then
               echo "  Already up to date"
